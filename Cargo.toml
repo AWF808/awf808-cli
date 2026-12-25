@@ -1,0 +1,46 @@
+[package]
+name = "awf-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Terminal client for AWF808 Cloud"
+license = "Apache-2.0"
+homepage = "https://awf808.com"
+documentation = "https://docs.awf808.com"
+readme = "README.md"
+publish = false
+
+[[bin]]
+name = "awf"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rustix = { version = "1", features = ["system"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+uuid = { version = "1", features = ["v7"] }
+
+[dev-dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+
+# This package is built on its own, wherever its folder is.
+[workspace]
