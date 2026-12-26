@@ -44,7 +44,8 @@ main() {
     esac
     bin=${AWF_BIN_DIR:-"$HOME/.local/bin"}
     share=${AWF_SHARE_DIR:-"$HOME/.local/share/awf808"}
-    case $bin$share in /*) ;; *) fail "Use absolute folders" ;; esac
+    case $bin in /*) ;; *) fail "Use an absolute path for AWF_BIN_DIR" ;; esac
+    case $share in /*) ;; *) fail "Use an absolute path for AWF_SHARE_DIR" ;; esac
     target=$bin/$name
     notes=$share/$client
     receipt=$notes/receipt
@@ -76,20 +77,33 @@ main() {
 
     case $(uname -s) in
         Darwin) system=macos ;;
-        Linux) system=linux ;;
-        *) fail "Use macOS or Linux. On Windows run this inside WSL 2" ;;
+        Linux)
+            system=linux
+            case $(uname -r) in
+                *-[Mm]icrosoft) fail "WSL 1 is unsupported. Run this inside WSL 2" ;;
+            esac
+            ;;
+        *) fail "Use Apple Silicon macOS or Linux. On Windows run this inside WSL 2" ;;
     esac
     case $(uname -m) in
         x86_64|amd64) machine=amd64 ;;
         aarch64|arm64) machine=arm64 ;;
         *) fail "There is no package for $(uname -m)" ;;
     esac
-    # A translated shell reports the wrong processor of an Apple computer.
-    if [ "$system" = macos ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || :)" = 1 ]; then machine=arm64; fi
+    if [ "$system" = macos ] && [ "$machine" = amd64 ]; then
+        # A shell running under Rosetta reports x86_64 on Apple Silicon.
+        [ "$(sysctl -n hw.optional.arm64 2>/dev/null || :)" = 1 ] || fail "macOS requires Apple Silicon"
+        machine=arm64
+    fi
     file=$client-$version-$system-$machine.tar.gz
     expected=$(printf '%s\n' "$digests" | awk -v file="$file" '$2 == file { n++; sum = $1 }
         END { if (n != 1 || sum !~ /^[0-9a-f]+$/ || length(sum) != 64) exit 1; print sum }') ||
         fail "This release has no package for $system on $machine"
+
+    if [ "$system" = macos ]; then
+        printf '%s\n' 'This Mac beta has no Developer ID signature or Apple notarization.' \
+            'The checksum alone cannot verify the publisher.' >&2
+    fi
 
     mkdir -p -- "$bin" "$notes"
     stage=$(mktemp -d "$bin/.$name.XXXXXXXX") || fail "Cannot write to $bin"
@@ -119,17 +133,26 @@ main() {
 
     printf 'Installed %s %s at %s\n' "$name" "$version" "$target"
     if [ "$(command -v "$name" || :)" != "$target" ]; then
-        printf 'Add it to your PATH with: export PATH="%s:$PATH"\n' "$bin"
+        if [ "$bin" = "$HOME/.local/bin" ]; then
+            printf '%s\n' 'For this shell, run export PATH="$HOME/.local/bin:$PATH"'
+        else
+            printf 'Add %s to the start of your PATH before using %s.\n' "$bin" "$name"
+        fi
     fi
     if [ "$client" = awf-cli ]; then
         [ -n "$previous" ] || printf 'Next: awf login\n'
         return
     fi
-    if [ "$system" = linux ] && ! command -v bwrap >/dev/null; then
-        printf 'Install Bubblewrap before you run tasks, for example with: sudo apt install bubblewrap\n'
+    if [ "$system" = linux ]; then
+        command -v git >/dev/null || printf 'Install Git and put git on your PATH.\n'
+        command -v bwrap >/dev/null || printf 'Install Bubblewrap before running tasks. On Ubuntu run sudo apt install bubblewrap.\n'
+    elif ! xcode-select -p >/dev/null 2>&1; then
+        printf 'Install the Command Line Tools with xcode-select --install.\n'
     fi
+    command -v "${AWF_CODEX_PROGRAM:-codex}" >/dev/null ||
+        printf 'Install Codex CLI 0.179 or later and put codex on your PATH, or set AWF_CODEX_PROGRAM.\n'
     if [ -n "$previous" ]; then
-        printf 'Next, when no task is running: awf-runtime service restart\n'
+        printf 'If you use the service, wait for tasks to finish and run awf-runtime service restart.\n'
     else
         printf 'Next: awf-runtime login\n'
     fi

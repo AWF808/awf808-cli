@@ -7,11 +7,17 @@ server. To run tasks on your own computer install the AWF808 Runtime.
 
 ## Install
 
-macOS and Linux, x64 or arm64. On Windows use WSL 2.
+Use Linux x64 or arm64, including Linux inside WSL 2 on Windows. On Apple
+silicon you can build from source. Mac downloads are on hold. Intel Macs and
+native Windows are unsupported.
+
+On Linux or inside WSL 2, run these commands in a new folder.
 
 ```sh
 curl -fsSLO https://app.awf808.com/download/awf-cli/install.sh
 sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+awf --version
 ```
 
 The installer puts `awf` into `~/.local/bin` and checks it against the digest
@@ -71,6 +77,13 @@ cargo build --locked --release
 ```
 
 The tests use a synthetic service on this computer.
+
+## Report an issue
+
+Use the Issues tab of the AWF808 CLI repository. Include your OS, processor,
+`awf --version`, a small example and the expected result. Remove sign-in
+codes, personal details and workspace data. We regenerate this repository from
+reviewed source at each release and are deferring outside pull requests.
 
 ## License
 
