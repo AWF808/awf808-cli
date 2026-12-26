@@ -7,11 +7,15 @@ server. To run tasks on your own computer install the AWF808 Runtime.
 
 ## Install
 
-Use Linux x64 or arm64, including Linux inside WSL 2 on Windows. On Apple
-silicon you can build from source. Mac downloads are on hold. Intel Macs and
-native Windows are unsupported.
+Use Linux x64 or arm64, including Linux inside WSL 2 on Windows, or a Mac with
+Apple silicon. Intel Macs and native Windows are unsupported.
 
-On Linux or inside WSL 2, run these commands in a new folder.
+**The Mac program is a Terminal beta.** It has no Developer ID signature, and
+Apple has not notarized it. The installer compares it with a checksum. That
+shows that the download is complete, and it does not prove who made it.
+Install it only if you accept this. Leave the protections of macOS as they are.
+
+On Linux, inside WSL 2 or in Terminal on a Mac, run these commands in a new folder.
 
 ```sh
 curl -fsSLO https://app.awf808.com/download/awf-cli/install.sh
