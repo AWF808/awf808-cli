@@ -84,10 +84,13 @@ impl Client {
     /// so a lost answer is asked for again without doing the work twice. It
     /// refuses a body where the change has none, so `None` sends none.
     pub async fn post(&self, path: &str, body: Option<&Value>) -> Result<Value> {
-        let id = uuid::Uuid::now_v7().to_string();
+        self.identified(path, body, &uuid::Uuid::now_v7().to_string()).await
+    }
+
+    pub async fn identified(&self, path: &str, body: Option<&Value>, id: &str) -> Result<Value> {
         let mut tries = 0;
         loop {
-            let mut request = self.request(Method::POST, path).header("awf-request-id", &id);
+            let mut request = self.request(Method::POST, path).header("awf-request-id", id);
             if let Some(body) = body {
                 request = request.json(body);
             }

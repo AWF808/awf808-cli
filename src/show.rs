@@ -22,9 +22,46 @@ impl Out {
         }
         let heads: Vec<&str> = columns.iter().map(|c| c.0).collect();
         let items = page["items"].as_array().into_iter().flatten();
-        table(&heads, items.map(|item| columns.iter().map(|c| text(&item[c.1])).collect()));
+        let cell = |item: &Value, key: &str| match (key, item[key].as_str()) {
+            ("harness", Some(id)) => harness_name(id).to_owned(),
+            _ => text(&item[key]),
+        };
+        table(&heads, items.map(|item| columns.iter().map(|&(_, key)| cell(item, key)).collect()));
         Ok(())
     }
+}
+
+fn harness_name(id: &str) -> &str {
+    match id {
+        "codex" => "Codex",
+        "claude_code" => "Claude Code",
+        "opencode" => "OpenCode",
+        "awf808_native" => "AWF808 Native",
+        "antigravity" => "Antigravity",
+        "github_copilot" => "GitHub Copilot",
+        "cursor" => "Cursor",
+        "pi" => "Pi",
+        "hermes" => "Hermes",
+        "openclaw" => "OpenClaw",
+        other => other,
+    }
+}
+
+pub fn models(nodes: &Value) {
+    let mut rows = Vec::new();
+    for node in nodes["items"].as_array().into_iter().flatten() {
+        let caps = &node["capabilities"];
+        if node["status"] != "active" || node["online"] != true || caps["isolation"]["enforced"] != true {
+            continue;
+        }
+        for report in caps["harnesses"].as_array().into_iter().flatten().filter(|h| h["ready"] == true) {
+            let harness = harness_name(at(report, "/harness"));
+            for model in report["models"].as_array().into_iter().flatten() {
+                rows.push(vec![text(&node["name"]), harness.into(), text(&model["model"])]);
+            }
+        }
+    }
+    table(&["NODE", "HARNESS", "MODEL"], rows.into_iter());
 }
 
 fn text(value: &Value) -> String {

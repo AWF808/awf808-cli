@@ -1,8 +1,14 @@
 //! `awf` manages your own AWF808 Cloud workspace from the terminal.
 
 mod api;
+mod delegate;
+mod follow;
+mod form;
+mod inbox;
 mod session;
 mod show;
+mod template;
+mod workspace;
 
 use anyhow::{Context, Result, bail, ensure};
 use api::{Client, plain};
@@ -12,7 +18,7 @@ use serde_json::{Value, json};
 use session::{Session, Store};
 use sha2::{Digest, Sha256};
 use std::{
-    io::Write,
+    io::{IsTerminal, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -31,11 +37,13 @@ struct Cli {
     #[arg(long, global = true, env = "AWF_SERVER", default_value = api::SERVER, hide = true)]
     server: String,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Browse your workspace one line at a time. The default in a terminal
+    Interactive,
     /// Sign in. You approve this computer in the browser
     Login {
         /// Name of this computer in the list of your terminals
@@ -57,7 +65,16 @@ enum Command {
     /// List the agents of the workspace
     Agents,
     /// List the execution nodes of the workspace
-    Nodes,
+    Nodes {
+        /// In the table, show the harnesses and models ready on connected nodes
+        #[arg(long)]
+        models: bool,
+    },
+    /// Preview, add and check portable templates
+    Template {
+        #[command(subcommand)]
+        action: template::Action,
+    },
     /// List, inspect, create or cancel tasks
     #[command(alias = "task")]
     Tasks {
@@ -145,10 +162,20 @@ enum Files {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
+    let cli = Cli::parse();
+    let machine_errors = cli.json && matches!(&cli.command, Some(Command::Template { .. }));
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("awf: {e:#}");
+            if machine_errors {
+                let failure = match e.downcast_ref::<api::Refusal>() {
+                    Some(reason) => json!({"reason":reason.reason, "detail":reason.detail, "remedy":reason.remedy}),
+                    None => json!({"reason":"template_error", "detail":format!("{e:#}")}),
+                };
+                eprintln!("{failure}");
+            } else {
+                eprintln!("awf: {}", plain(&format!("{e:#}")));
+            }
             ExitCode::FAILURE
         }
     }
@@ -159,7 +186,16 @@ async fn run(cli: Cli) -> Result<()> {
     let store = Store::open()?;
     let known = store.get(&server)?;
     let out = show::Out { json: cli.json };
-    match &cli.command {
+    let command = match cli.command {
+        Some(command) => command,
+        None if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && !cli.json => Command::Interactive,
+        None => bail!("Choose a command. See `awf --help`"),
+    };
+    match &command {
+        Command::Interactive => {
+            ensure!(!cli.json, "Use --json with a command such as `awf --json teams`");
+            return workspace::open(&store, &server, known, cli.workspace.as_deref()).await;
+        }
         Command::Login { label } => return login(&store, &server, known, label.clone(), &out).await,
         Command::Logout => return logout(&store, &server, known).await,
         _ => {}
@@ -169,8 +205,8 @@ async fn run(cli: Cli) -> Result<()> {
     let me = client.get("/v1/me").await?;
     let places = memberships(&me)?;
     let named = cli.workspace.as_deref();
-    match cli.command {
-        Command::Login { .. } | Command::Logout => unreachable!("handled above"),
+    match command {
+        Command::Interactive | Command::Login { .. } | Command::Logout => unreachable!("handled above"),
         Command::Status => {
             let place = choose(&places, named.or(session.workspace.as_deref())).ok();
             let resources = match place {
@@ -204,6 +240,9 @@ async fn run(cli: Cli) -> Result<()> {
             let place = choose(&places, named.or(session.workspace.as_deref()))?;
             let workspace = client.get(&format!("/v1/workspaces/{}", place.workspace_id)).await?;
             let core = workspace["core_workspace_id"].as_str().context("This workspace is still being prepared")?;
+            if let Command::Template { action } = command {
+                return template::run(&client, &id(core)?, workspace["account_id"].as_str(), action, &out).await;
+            }
             work(&client, &place.workspace_id, core, command, &out).await?;
         }
     }
@@ -220,8 +259,12 @@ async fn work(client: &Client, workspace: &str, core: &str, command: Command, ou
             let agents = client.get(&format!("/core/v1/workspaces/{core}/agents")).await?;
             out.list(&agents, &[("NAME", "name"), ("HARNESS", "harness"), ("MODEL", "model"), ("STATUS", "status"), ("ID", "id")])
         }
-        Command::Nodes => {
+        Command::Nodes { models } => {
             let nodes = client.get(&format!("/core/v1/workspaces/{core}/nodes")).await?;
+            if models && !out.json {
+                show::models(&nodes);
+                return Ok(());
+            }
             out.list(&nodes, &[("NAME", "name"), ("STATUS", "status"), ("ONLINE", "online"), ("SESSIONS", "active_sessions"), ("ID", "id")])
         }
         Command::Runs { task } => {
@@ -442,6 +485,7 @@ async fn logout(store: &Store, server: &str, known: Option<Session>) -> Result<(
 
 async fn download(client: &Client, version: String, output: Option<PathBuf>, force: bool) -> Result<()> {
     let known = client.get(&format!("/core/v1/artifact-versions/{version}")).await?;
+    ensure!(known["id"] == version, "The service returned a different file version");
     let expected = known["digest"].as_str().context("This version has no digest")?.to_owned();
     let name = known["name"].as_str().and_then(|n| Path::new(n).file_name()).map(PathBuf::from);
     let to_terminal = output.as_deref() == Some(Path::new("-"));
